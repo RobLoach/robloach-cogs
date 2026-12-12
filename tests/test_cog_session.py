@@ -180,8 +180,8 @@ async def test_retroset_cliplength_reaches_live_sessions_and_their_buttons(retro
     assert "hidden" not in again.log[-1][1]["content"], "still once"
     assert view.clip_frames(view.emulator) == 12
     # Wait and Undo have not moved, because the row still reserves space for
-    # all three controls whether or not the third is drawn.
-    assert retro.drawn_row(view) == ["Start", "Select", "Wait", "Undo"]
+    # all four controls whether or not x3 is drawn.
+    assert retro.drawn_row(view) == ["Hold", "Wait", "Undo"]
 
     coming_back = retro.interaction(view, message=view.message)
     await cliplength(retro.cog, ctx, 4)
@@ -191,7 +191,7 @@ async def test_retroset_cliplength_reaches_live_sessions_and_their_buttons(retro
     assert "hidden" not in view.message.edits[-1]["content"]
     await view._press(coming_back, "a")
     assert "hidden" not in coming_back.log[-1][1]["content"]
-    assert retro.drawn_row(view) == ["Start", "Select", "Wait", "A x3", "Undo"]
+    assert retro.drawn_row(view) == ["Hold", "Wait", "A x3", "Undo"]
 
 
 async def test_a_cliplength_change_redraws_the_row_with_no_press_at_all(retro):
@@ -842,6 +842,93 @@ async def test_a_press_that_lands_mid_emulation_is_queued_rather_than_dropped(re
     assert queued_names(view) == ["B", "A x3", "wait"]
 
 
+# -- Hold: two buttons at once -------------------------------------------------
+
+
+def game_button(retro, view, field):
+    return retro.button(view, f"{retro.viewmod.CUSTOM_ID_PREFIX}:press:{field}")
+
+
+async def click(retro, view, control):
+    interaction = retro.interaction(view, message=view.message)
+    await control.callback(interaction)
+    return interaction
+
+
+async def test_hold_latches_one_button_and_presses_the_next_with_it(retro):
+    """Hold, B, Right: one clip, both buttons down on the very same frames."""
+    await retro.install_cores("gambatte")
+    view, _, _ = await retro.posted_game(9030, "chord")
+    emulator = view.emulator
+    hold = retro.control(view, "hold")
+    before = len(view.history)
+
+    armed = await click(retro, view, hold)
+    assert view.hold == ""
+    # Said on the line, and the button lights up; nothing is emulated.
+    assert armed.kinds() == ["response.defer", "edit_original_response"]
+    assert retro.viewmod.HOLD_ARMED_NOTE in armed.log[-1][1]["content"]
+    assert retro.drawn(view, "hold")["style"] == retro.viewmod.discord.ButtonStyle.success.value
+
+    latched = await click(retro, view, game_button(retro, view, "b"))
+    assert view.hold == "b"
+    assert "*Holding: B \N{EM DASH} press another button*" in latched.log[-1][1]["content"]
+    assert len(view.history) == before, "latching presses nothing"
+
+    chord = await click(retro, view, game_button(retro, view, "right"))
+    assert view.hold is None
+    one = view._schedule(emulator, "b", 1)
+    assert sorted(emulator.last_presses) == sorted(
+        one + [("right", start, length) for _, start, length in one]
+    )
+    assert len(view.history) == before + 1, "one press, one undo point"
+    said = chord.log[-1][1]["content"]
+    assert said == retro.line(view, "Tester pressed B+\N{BLACK RIGHTWARDS ARROW}\N{VARIATION SELECTOR-16}.")
+    assert retro.drawn(view, "hold")["style"] == retro.viewmod.discord.ButtonStyle.secondary.value
+    # x3 follows the button that completed the chord.
+    assert view.repeat_target.field == "right"
+
+    # Undo steps back over the whole chord, like any press.
+    await retro.cog.run_undo(view)
+    assert len(view.history) == before
+
+
+async def test_hold_again_cancels_the_latch(retro):
+    await retro.install_cores("gambatte")
+    view, _, _ = await retro.posted_game(9031, "unhold")
+    hold = retro.control(view, "hold")
+    await click(retro, view, hold)
+    cancelled = await click(retro, view, hold)
+    assert view.hold is None
+    said = cancelled.log[-1][1]["content"]
+    assert retro.viewmod.HOLD_ARMED_NOTE not in said and "Holding" not in said
+
+    await click(retro, view, hold)
+    await click(retro, view, game_button(retro, view, "b"))
+    await click(retro, view, hold)
+    assert view.hold is None
+    await click(retro, view, game_button(retro, view, "a"))
+    assert [p[0] for p in view.emulator.last_presses] == ["a"], "a plain press again"
+
+
+async def test_a_queued_chord_is_one_entry_that_runs_as_both_buttons(retro):
+    await retro.install_cores("gambatte")
+    view, _, _ = await retro.posted_game(9032, "queuedchord")
+    async with view.lock:
+        await click(retro, view, retro.control(view, "hold"))
+        await click(retro, view, game_button(retro, view, "b"))
+        await click(retro, view, game_button(retro, view, "up"))
+        # Cleared at the click, so the next click is a plain press.
+        assert view.hold is None
+        await click(retro, view, game_button(retro, view, "a"))
+        assert [entry.field for entry in view.queue] == ["b+up", "a"]
+        assert queued_names(view) == ["B+\N{UPWARDS BLACK ARROW}\N{VARIATION SELECTOR-16}", "A"]
+    entry = view.queue.popleft()
+    await view._run_press(entry.interaction, entry.field, entry.repeat)
+    assert {p[0] for p in view.emulator.last_presses} == {"b", "up"}
+    assert len({p[1:] for p in view.emulator.last_presses}) == 1, "same frames"
+
+
 async def test_a_press_with_no_room_left_is_quietly_dropped(retro):
     """
     A full queue refuses the click and says nothing about it.
@@ -1122,6 +1209,9 @@ async def test_the_queue_is_discarded_when_the_game_moves_somewhere_else(
             retro.interaction(view, user=clicker, message=view.message), "left"
         )
     assert len(view.queue) == 2
+    # A latched Hold goes with the queue: the button it was holding was aimed
+    # at the same game the queue was.
+    view.hold = "b"
 
     if discard == "hibernate":
         await retro.cog.hibernate(view, None)
@@ -1136,6 +1226,7 @@ async def test_the_queue_is_discarded_when_the_game_moves_somewhere_else(
 
     assert not view.queue, discard
     assert view.queue_dropped == 2, "and it remembers how many, to say so once"
+    assert view.hold is None, discard
 
 
 async def test_a_discard_says_so_once_on_the_next_line(retro):

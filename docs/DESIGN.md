@@ -65,12 +65,20 @@ Laid out like the console's own pad. A Game Boy, where `·` is a spacer:
 ```
 ·  ⬆️
 ⬅️  ⬇️  ➡️   B  A
-Start  Select  ⏳ Wait   A ×3   ↩️ Undo
+Start  Select
+Hold  ⏳ Wait   A ×3   ↩️ Undo
 ```
 
 Bigger consoles grow into the same shape — the GBA puts **L**/**R** on top, the
 SNES adds **Y X / B A**, the Genesis and PC Engine keep their six-button cluster.
+The four controls share a one-button bottom row (Pause, Start, Option) and get
+their own row under Start/Select, so the SNES, Genesis and PC Engine use all
+five of Discord's rows; the SNES is the widest at 20 of 25 components.
 
+- **Hold** — latches the next button, and the press after it holds both on the
+  same frames: Hold, B, ➡️ runs. One press, one clip, one undo point, one
+  queue entry. The latch is the channel's, shown on the line, and dropped with
+  the queue.
 - **⏳ Wait** — one clip's worth of time with no input.
 - **↩️ Undo** — steps back one press, eight deep. Kept on disk, so it survives a
   restart and a sleep. Updating a core empties it.

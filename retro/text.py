@@ -170,6 +170,12 @@ QUEUE_ENTRY_ANONYMOUS = "{buttons}"
 #: case where dropping them is *right* has to say so out loud.
 DROPPED_NOTE = "*{count} queued press{plural} dropped*"
 
+#: The suffix while Hold is latched, so the whole channel can see a press is
+#: waiting to be paired: armed (Hold clicked, nothing picked yet) and then
+#: holding a button. The latch is the channel's, like the controller.
+HOLD_ARMED_NOTE = "*Hold: press the button to hold*"
+HOLD_NOTE = "*Holding: {button} \N{EM DASH} press another button*"
+
 # -- Saying who did what ------------------------------------------------------
 #
 # Every action names itself, and its author, on the message it edits: one

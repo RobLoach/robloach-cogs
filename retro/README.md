@@ -73,6 +73,9 @@ well: `[p]retro sonic` with a compilation attached picks `Sonic.md` out of it
 rather than whatever sorts first. Folders inside the archive are fine; nothing
 is unpacked using paths from the archive.
 
+**Two buttons at once** — click **Hold**, then the button to hold, then the
+other: Hold, B, ➡️ runs. The line says what is held; Hold again cancels.
+
 ## Consoles
 
 | Console | Core | Extensions |

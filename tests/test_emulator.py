@@ -1535,6 +1535,24 @@ def test_one_tap_and_three_taps_give_different_clips(emu, gambatte, ucity):
     assert one != three
 
 
+def test_a_chord_reaches_the_core_as_both_buttons_at_once(emu, gambatte, ucity):
+    """Hold's B+Right is two entries on the same frames: one joypad state."""
+    emulator = emu(gambatte, ucity)
+    emulator.advance(emulator.frames_for_seconds(4))
+    seen = []
+    real = emulator._current_joypad
+
+    def spy():
+        state = real()
+        seen.append((bool(state.b), bool(state.right)))
+        return state
+
+    emulator._current_joypad = spy
+    emulator.record(30, presses=[("b", 0, 8), ("right", 0, 8)])
+    assert (True, True) in seen, seen
+    assert (True, False) not in seen and (False, True) not in seen, seen
+
+
 def test_an_unknown_button_is_rejected(emu, gambatte, ucity):
     emulator = emu(gambatte, ucity)
     with pytest.raises(E.EmulatorError, match="Unknown button"):

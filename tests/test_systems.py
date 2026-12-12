@@ -160,8 +160,8 @@ def test_caption_for_is_the_label_or_the_emoji(system):
 # -- 3. Discord's 5x5x25 component grid ---------------------------------------
 #
 # systems.System.rows is the whole controller -- d-pad, face buttons and
-# layout spacers -- and RetroView appends Wait/repeat/Undo to it. Space for
-# all three is always reserved, even at the clip lengths where the repeat
+# layout spacers -- and RetroView appends Hold/Wait/repeat/Undo to it. Space
+# for all four is always reserved, even at the clip lengths where the repeat
 # button is not drawn, so what is checked here is the budget rather than the
 # component count of any one session.
 
@@ -205,29 +205,26 @@ def test_spacers_are_labelled_and_are_not_real_buttons(system):
     assert all(b.field == "" for b in spacers)
 
 
-def test_the_worst_console_still_leaves_headroom():
+def test_the_worst_console_still_fits():
     worst = max(sum(len(r) for r in x.rows) + S.CONTROL_BUTTONS for x in S.SYSTEMS)
     assert worst <= S.MAX_COMPONENTS
-    # The Super Nintendo is the biggest at 19 -- 16 of its own plus the three
+    # The Super Nintendo is the biggest at 20 -- 16 of its own plus the four
     # controls; a much larger number means a console was added without
-    # thinking about the budget. It was 20 over five rows while the cluster
-    # was four wide (Wait / x3 / Replay / Undo); with Replay gone every
-    # console's controls share its bottom row again and the spare action row
-    # is back. See test_every_console_s_layout in test_view.py.
-    assert worst == 19, worst
-    # Three, and three even on a clip too short to draw the confirm x3
-    # button: this is the space reserved, so Wait and Undo stay put at every
-    # clip length. See MIN_REPEAT_TAPS in retro/RetroView.py and the
-    # per-length table in test_view.py.
-    assert S.CONTROL_BUTTONS == 3, "Wait, confirm x3, Undo"
-    # Every console's controls fit beside its own bottom row, which is what
-    # gives the widest layout a row in hand.
+    # thinking about the budget. See test_every_console_s_layout in
+    # test_view.py.
+    assert worst == 20, worst
+    # Four, and four even on a clip too short to draw the x3 button: this is
+    # the space reserved, so nothing validates on a short clip that breaks on
+    # a long one. See MIN_REPEAT_TAPS in retro/RetroView.py.
+    assert S.CONTROL_BUTTONS == 4, "Hold, Wait, x3, Undo"
+    # A four-wide cluster shares a one-button bottom row (Pause, Start,
+    # Option) and takes a row of its own under a two-button one. That spends
+    # the spare row: the widest layouts use all five.
     for system in S.SYSTEMS:
-        assert len(system.rows[-1]) + S.CONTROL_BUTTONS <= S.MAX_BUTTONS_PER_ROW, (
-            system.key
-        )
-        assert action_rows(system) == len(system.rows), system.key
-    assert max(action_rows(x) for x in S.SYSTEMS) == S.MAX_ACTION_ROWS - 1
+        shares = len(system.rows[-1]) + S.CONTROL_BUTTONS <= S.MAX_BUTTONS_PER_ROW
+        assert shares is (len(system.rows[-1]) == 1), system.key
+        assert action_rows(system) == len(system.rows) + (0 if shares else 1)
+    assert max(action_rows(x) for x in S.SYSTEMS) == S.MAX_ACTION_ROWS
 
 
 @pytest.mark.parametrize(

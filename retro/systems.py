@@ -45,6 +45,8 @@ __all__ = [
     "SPACER",
     "SPACER_LABEL",
     "is_spacer",
+    "CHORD",
+    "chord_fields",
     "WAIT_EMOJI",
     "RESUME_EMOJI",
     "UNDO_EMOJI",
@@ -115,6 +117,18 @@ SPACER = Button(SPACER_LABEL, "", style="secondary")
 def is_spacer(button: Button) -> bool:
     """Whether this cell is a layout spacer rather than a real button."""
     return not button.field
+
+
+# Two buttons held together -- B+Right to run -- travel as one field string
+# joined by this, from the Hold control to the schedule, so a chord queues,
+# names itself and is undone exactly like a single press. No RetroPad field
+# contains it.
+CHORD = "+"
+
+
+def chord_fields(field: str) -> typing.Tuple[str, ...]:
+    """The RetroPad fields a press holds: ``"b+right"`` -> ``("b", "right")``."""
+    return tuple(field.split(CHORD))
 
 
 # -- Button emoji -------------------------------------------------------------
@@ -277,8 +291,8 @@ def _face(label: str, field: str) -> Button:
 #
 # Discord gives a message five action rows of five components each, 25 in
 # total. Each console's ``rows`` below is its whole controller as a grid; the
-# view appends the control cluster -- Wait / confirm x3 / Undo -- to the last
-# row if all three of them fit, and to a row of their own if they do not (see
+# view appends the control cluster -- Hold / Wait / x3 / Undo -- to the last
+# row if all four of them fit, and to a row of their own if they do not (see
 # RetroView._build_controls).
 #
 # Every layout is built from the same shape, so a Genesis pad and a Game Boy
@@ -288,71 +302,74 @@ def _face(label: str, field: str) -> Button:
 #     row 1:  ⬅ ⬇ ➡  <the face buttons that fit beside the d-pad>
 #     row 2:  ·  ·    <the lower face row, on consoles that need one>
 #     next :  Start / Select / Mode / ...
-#     last :  Wait  confirm x3  Undo   (sharing the row above when it fits)
+#     last :  Hold  Wait  x3  Undo   (sharing the row above when it fits)
 #
 # "·" is SPACER: a disabled button that holds the column above "down" open so
 # the d-pad reads as a cross instead of a line. The spacers on a lower face
 # row are there to keep that row aligned under the row above it.
 #
-# In full, per console (⬆⬇⬅➡ are the d-pad, · a spacer, and the three
+# In full, per console (⬆⬇⬅➡ are the d-pad, · a spacer, and the four
 # controls the view appends are shown in brackets).
 #
-# The middle one of the three -- the "confirm x3" repeat button -- is drawn
-# only on a clip long enough to fit more than one tap, which at the default
-# 160ms hold means 0.48 seconds and up (the default clip is 1 second, so it
-# is normally there). Below that the row is exactly the one shown here with
-# that button left out: Wait and Undo do not move, because the space is
-# reserved with CONTROL_BUTTONS for all three either way. See MIN_REPEAT_TAPS
-# in retro/RetroView.py.
+# The x3 repeat button is drawn only on a clip long enough to fit more than
+# one tap. Below that the row is exactly the one shown here with that button
+# left out: the space is reserved with CONTROL_BUTTONS for all four either
+# way, so a layout cannot validate on a short clip and break on a long one.
+# See MIN_REPEAT_TAPS in retro/RetroView.py.
 #
-#   Game Boy / NES        ·  ⬆                       12 components, 3 rows
+#   Game Boy / NES        ·  ⬆                       13 components, 4 rows
 #                         ⬅  ⬇  ➡  B  A
-#                         Start  Select  [Wait  A x3  Undo]
+#                         Start  Select
+#                         [Hold  Wait  A x3  Undo]
 #
-#   Game Boy Advance      ·  ⬆  L  R                 14 components, 3 rows
+#   Game Boy Advance      ·  ⬆  L  R                 15 components, 4 rows
 #                         ⬅  ⬇  ➡  B  A
-#                         Start  Select  [Wait  A x3  Undo]
+#                         Start  Select
+#                         [Hold  Wait  A x3  Undo]
 #
-#   Super Nintendo        ·  ⬆  L  R                 19 components, 4 rows
+#   Super Nintendo        ·  ⬆  L  R                 20 components, 5 rows
 #                         ⬅  ⬇  ➡  Y  X
 #                         ·  ·  ·  B  A
-#                         Start  Select  [Wait  A x3  Undo]
+#                         Start  Select
+#                         [Hold  Wait  A x3  Undo]
 #
-#   Sega Genesis          ·  ⬆  X  Y  Z              18 components, 4 rows
+#   Sega Genesis          ·  ⬆  X  Y  Z              19 components, 5 rows
 #                         ⬅  ⬇  ➡
 #                         ·  ·  A  B  C
-#                         Mode  Start  [Wait  B x3  Undo]
+#                         Mode  Start
+#                         [Hold  Wait  B x3  Undo]
 #
-#   PC Engine             ·  ⬆  IV  V  VI            18 components, 4 rows
+#   PC Engine             ·  ⬆  IV  V  VI            19 components, 5 rows
 #                         ⬅  ⬇  ➡
 #                         ·  ·  III  II  I
-#                         Select  Run  [Wait  I x3  Undo]
+#                         Select  Run
+#                         [Hold  Wait  I x3  Undo]
 #
-#   Master System         ·  ⬆                       11 components, 3 rows
+#   Master System         ·  ⬆                       12 components, 3 rows
 #                         ⬅  ⬇  ➡  1  2
-#                         Pause  [Wait  1 x3  Undo]
+#                         Pause  [Hold  Wait  1 x3  Undo]
 #
-#   Game Gear             ·  ⬆                       11 components, 3 rows
+#   Game Gear             ·  ⬆                       12 components, 3 rows
 #                         ⬅  ⬇  ➡  1  2
-#                         Start  [Wait  1 x3  Undo]
+#                         Start  [Hold  Wait  1 x3  Undo]
 #
-#   Neo Geo Pocket        ·  ⬆                       11 components, 3 rows
+#   Neo Geo Pocket        ·  ⬆                       12 components, 3 rows
 #                         ⬅  ⬇  ➡  A  B
-#                         Option  [Wait  A x3  Undo]
+#                         Option  [Hold  Wait  A x3  Undo]
 #
-# Undo is in the control cluster rather than in any console's grid because
-# that is what it is: a control, like Wait, and not a button the console has.
-# The cluster was four wide while Replay existed, which is one too many to sit
-# beside a two-button Start/Select row; with Replay gone it is three again and
-# every console's controls share the bottom row, so the widest layouts are
-# back to four action rows and the whole set is one row and one component per
-# console smaller than it was. Nothing was put next to the d-pad on purpose:
-# the cell left of "up" is the one free column every console has, and a
-# labelled button there would both shift ⬆ out of line (Discord sizes a
-# button to its content) and sit exactly where a thumb aims for a direction.
+# Hold and Undo are in the control cluster rather than in any console's grid
+# because that is what they are: controls, like Wait, and not buttons the
+# console has. Nothing was put next to the d-pad on purpose: the cell left of
+# "up" is the one free column every console has, and a labelled button there
+# would both shift ⬆ out of line (Discord sizes a button to its content) and
+# sit exactly where a thumb aims for a direction.
 #
-# The worst case is the Super Nintendo at 19 components over four rows, so
-# there are six components of headroom and a spare row. MAX_LAYOUT_ROWS and
+# Hold made the cluster four wide, which no longer fits beside a two-button
+# Start/Select row, so those six consoles give it a row of its own. That
+# spends the spare row the three-wide cluster left: the Super Nintendo,
+# Genesis and PC Engine use all five, and the Super Nintendo is the worst
+# case at 20 components. A further control has one seat left in the
+# cluster's row and no row to spill into. MAX_LAYOUT_ROWS and
 # MAX_BUTTONS_PER_ROW enforce the budget, validate_layouts() below checks it
 # at import time, and the row plan above is asserted on in CI.
 #
@@ -361,14 +378,13 @@ def _face(label: str, field: str) -> Button:
 MAX_ACTION_ROWS = 5
 MAX_BUTTONS_PER_ROW = 5
 MAX_COMPONENTS = 25
-# Wait, confirm x3 and Undo, which RetroView appends to every layout.
+# Hold, Wait, repeat x3 and Undo, which RetroView appends to every layout.
 #
-# Always three, even though the middle one is not drawn on a clip too short
-# for two taps: this is the *space reserved* for the cluster, and reserving
-# only two on a short clip would move Wait and Undo between one clip length
-# and the next, and would validate a layout that broke the moment somebody
+# Always four, even though x3 is not drawn on a clip too short for two taps:
+# this is the *space reserved* for the cluster, and reserving only three on a
+# short clip would validate a layout that broke the moment somebody
 # lengthened the clip.
-CONTROL_BUTTONS = 3
+CONTROL_BUTTONS = 4
 # How many rows a console's own grid may use, leaving room for the controls.
 MAX_LAYOUT_ROWS = 4
 
@@ -790,7 +806,7 @@ def validate_layouts() -> typing.Tuple[str, ...]:
         rows = system.rows
         if not rows:
             raise ValueError(f"{system.key} declares no controller rows")
-        # The three control buttons the view appends need a row of their own
+        # The control buttons the view appends need a row of their own
         # when they do not fit on the last one.
         used = len(rows) + (0 if len(rows[-1]) + CONTROL_BUTTONS <= MAX_BUTTONS_PER_ROW else 1)
         if len(rows) > MAX_LAYOUT_ROWS or used > MAX_ACTION_ROWS:

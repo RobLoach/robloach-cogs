@@ -148,7 +148,7 @@ def test_every_spacer_is_disabled_labelled_and_not_a_game_button(view):
 
 def test_the_controls_share_the_last_row(view):
     last = max(c.row for c in view.children)
-    for name in ("wait", "repeat", "undo"):
+    for name in ("hold", "wait", "repeat", "undo"):
         button = next(
             c for c in view.children if c.custom_id == f"{viewmod.CUSTOM_ID_PREFIX}:{name}"
         )
@@ -161,26 +161,24 @@ def test_the_controls_share_the_last_row(view):
 #: the same table across every clip length; the rows and the labels either
 #: side of the repeat button are the same at all of them.
 #:
-#: The whole point of the table: removing Replay took the control cluster back
-#: to three wide, which fits beside every console's bottom row -- so all nine
-#: consoles' controls share that row again, the widest layouts are back to
-#: four of Discord's five action rows, and every console is one component and
-#: (on six of the nine -- the ones whose bottom row is two wide) one row
-#: smaller than it was. Anything that changes this has changed what every
-#: player sees.
+#: The whole point of the table: Hold made the control cluster four wide,
+#: which fits beside a one-button bottom row but not a two-button Start/Select
+#: one -- so six consoles give the controls a row of their own, and the
+#: Super Nintendo, Genesis and PC Engine use all five of Discord's action
+#: rows. Anything that changes this has changed what every player sees.
 LAYOUTS = {
-    "gb": (12, 3, ["Start", "Select", "Wait", "A x3", "Undo"]),
-    "gba": (14, 3, ["Start", "Select", "Wait", "A x3", "Undo"]),
-    "nes": (12, 3, ["Start", "Select", "Wait", "A x3", "Undo"]),
-    "snes": (19, 4, ["Start", "Select", "Wait", "A x3", "Undo"]),
-    "genesis": (18, 4, ["Mode", "Start", "Wait", "B x3", "Undo"]),
-    "pce": (18, 4, ["Select", "Run", "Wait", "I x3", "Undo"]),
-    "sms": (11, 3, ["Pause", "Wait", "1 x3", "Undo"]),
+    "gb": (13, 4, ["Hold", "Wait", "A x3", "Undo"]),
+    "gba": (15, 4, ["Hold", "Wait", "A x3", "Undo"]),
+    "nes": (13, 4, ["Hold", "Wait", "A x3", "Undo"]),
+    "snes": (20, 5, ["Hold", "Wait", "A x3", "Undo"]),
+    "genesis": (19, 5, ["Hold", "Wait", "B x3", "Undo"]),
+    "pce": (19, 5, ["Hold", "Wait", "I x3", "Undo"]),
+    "sms": (12, 3, ["Pause", "Hold", "Wait", "1 x3", "Undo"]),
     # The Game Gear's pad is the Master System's, but the button beside its
     # screen is START -- Pause is a button on the SMS console deck, which a
     # handheld does not have.
-    "gg": (11, 3, ["Start", "Wait", "1 x3", "Undo"]),
-    "ngp": (11, 3, ["Option", "Wait", "A x3", "Undo"]),
+    "gg": (12, 3, ["Start", "Hold", "Wait", "1 x3", "Undo"]),
+    "ngp": (12, 3, ["Option", "Hold", "Wait", "A x3", "Undo"]),
 }
 
 
@@ -209,7 +207,7 @@ def test_the_undo_button_is_one_of_the_controls_and_has_its_own_id(view):
     # Nothing was taken away to make room for it, and nothing was renamed:
     # live messages route clicks by these exact strings.
     ids = {c.custom_id for c in view.children}
-    for name in ("wait", "repeat", "undo"):
+    for name in ("hold", "wait", "repeat", "undo"):
         assert f"{viewmod.CUSTOM_ID_PREFIX}:{name}" in ids, name
     # It starts *enabled*, even though a fresh session has nothing to undo.
     # It used to be greyed out for that case, which made the explanation
@@ -302,8 +300,8 @@ def test_the_repeat_button_is_drawn_only_when_it_can_do_something(
         assert button.label.endswith(f" {suffix}"), button.label
 
     # Whatever the clip length, the layout is still one Discord will take,
-    # and Wait and Undo have not moved: the row reserves space for all three
-    # controls whether or not the third is drawn.
+    # and Wait and Undo have not moved: the row reserves space for all four
+    # controls whether or not x3 is drawn.
     payload = view.to_components()
     expected_components, expected_rows, full_row = LAYOUTS[system.key]
     assert len(payload) == expected_rows, (system.key, seconds)

@@ -106,6 +106,7 @@ from .clips import (
 )
 from .emulator import EmulatorError, RetroEmulator
 from .restore import Progress, restore_into
+from .systems import chord_fields
 from .timing import BOOT_SECONDS
 
 log = logging.getLogger("red.robloach.retro")
@@ -404,12 +405,15 @@ class SessionMixin:
         Every button, direction or not, is held for the same ``hold_ms``
         (see DEFAULT_HOLD_MS), and :func:`press_plan` is what makes the
         schedule fit inside the clip it will be recorded into. ``field`` of
-        None is the Wait button: no input at all.
+        None is the Wait button: no input at all. A chord (``"b+right"``, see
+        CHORD) holds each of its buttons on the very same frames.
         """
         if field is None:
             return []
         return [
-            (field, start, hold) for start, hold in self.press_plan(repeat, emulator)
+            (part, start, hold)
+            for start, hold in self.press_plan(repeat, emulator)
+            for part in chord_fields(field)
         ]
 
     def _capture(

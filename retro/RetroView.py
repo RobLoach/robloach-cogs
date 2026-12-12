@@ -97,6 +97,7 @@ from .session import (  # noqa: F401  (re-exported)
     SessionMixin,
 )
 from .systems import (
+    CHORD,
     CONTROL_BUTTONS,
     MAX_ACTION_ROWS,
     MAX_BUTTONS_PER_ROW,
@@ -107,6 +108,7 @@ from .systems import (
     UNDO_EMOJI,
     WAIT_EMOJI,
     System,
+    chord_fields,
     is_spacer,
     system_by_key,
     system_for_extension,
@@ -117,6 +119,8 @@ from .text import (  # noqa: F401  (re-exported)
     DROPPED_NOTE,
     HEADER,
     HEADER_SEPARATOR,
+    HOLD_ARMED_NOTE,
+    HOLD_NOTE,
     INVISIBLE_CATEGORIES,
     LEADING_ORDINAL,
     MARKDOWN_ESCAPES,
@@ -455,8 +459,8 @@ SAVE_STATE_EVERY_PRESSES = 3
 CUSTOM_ID_PREFIX = "libretro"
 
 # The controller grid comes from systems.py (see the row plan there); this
-# view adds the three control buttons -- Wait, confirm x3, Undo -- to the
-# last row if they fit and to a row of their own if they do not.
+# view adds the four control buttons -- Hold, Wait, x3, Undo -- to the last
+# row if they fit and to a row of their own if they do not.
 #
 # There is deliberately no Reset button: rebooting somebody's game is
 # destructive to their progress-in-flight, so it is `[p]retroreboot`, a
@@ -521,7 +525,29 @@ class _GameButton(discord.ui.Button):
         self.field: str = spec.field
 
     async def callback(self, interaction: discord.Interaction) -> None:
-        await self.view._press(interaction, self.field)
+        await self.view._game_press(interaction, self.field)
+
+
+class _HoldButton(discord.ui.Button):
+    """
+    Hold the next button down while the one after it is pressed: B+Right.
+
+    A toggle. Clicking it arms the latch; the next console button is latched
+    rather than pressed; the button after that presses both together and
+    clears it. Clicking Hold again before then cancels. See
+    :meth:`RetroView._game_press`. Drawn green while the latch is on.
+    """
+
+    def __init__(self, row: int) -> None:
+        super().__init__(
+            label="Hold",
+            style=discord.ButtonStyle.secondary,
+            row=row,
+            custom_id=f"{CUSTOM_ID_PREFIX}:hold",
+        )
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        await self.view._toggle_hold(interaction)
 
 
 class _WaitButton(discord.ui.Button):
@@ -991,6 +1017,12 @@ class RetroView(SessionMixin, discord.ui.View):
         #: it is a convenience that costs one press to re-establish, and a
         #: Config write per press to keep.
         self.last_field: typing.Optional[str] = None
+        #: The Hold latch, shared by the channel like the controller: None is
+        #: off, ``""`` is armed (Hold clicked, no button picked yet), and a
+        #: field is the button being held for the next press. Cleared by
+        #: forget_queue, i.e. on everything that changes what a press is aimed
+        #: at. See _game_press.
+        self.hold: typing.Optional[str] = None
         # Bumped by forget_queue(), so an entry already taken off the front
         # cannot be run against a state it was not queued against.
         self._queue_epoch: int = 0
@@ -1045,13 +1077,13 @@ class RetroView(SessionMixin, discord.ui.View):
         Lay this console's controller out; see the row plan in systems.py.
 
         The console's own grid comes first, spacers and all, and the control
-        cluster -- Wait, confirm x3, Undo -- goes on the end of the last row
-        if all of it fits there and on a row of its own if it does not. Three
-        wide fits beside every console's bottom row here, including a
-        two-button Start/Select.
+        cluster -- Hold, Wait, x3, Undo -- goes on the end of the last row if
+        all of it fits there and on a row of its own if it does not. Four wide
+        fits beside a one-button bottom row and not beside a two-button
+        Start/Select.
 
         The room for the cluster is reserved with CONTROL_BUTTONS, i.e. for
-        all three of them, whether or not the confirm x3 button is drawn (see
+        all four of them, whether or not the x3 button is drawn (see
         MIN_REPEAT_TAPS): Wait and Undo must not move between one clip length
         and another, and a layout that only fits on a short clip would be a
         layout that breaks the day somebody lengthens the clip.
@@ -1079,8 +1111,8 @@ class RetroView(SessionMixin, discord.ui.View):
                 else:
                     self.add_item(_GameButton(spec, row=index))
 
-        # Wait / confirm x3 / Undo. They share the last row when there is
-        # space, which on every console here they do.
+        # Hold / Wait / x3 / Undo. They share the last row when there is
+        # space, and get one of their own when there is not.
         last = len(rows) - 1
         if len(rows[last]) + CONTROL_BUTTONS <= MAX_BUTTONS_PER_ROW:
             control_row = last
@@ -1091,6 +1123,7 @@ class RetroView(SessionMixin, discord.ui.View):
                 f"{self.system.name} leaves no room for the controls row; "
                 f"Discord allows {MAX_ACTION_ROWS} rows."
             )
+        self.add_item(_HoldButton(control_row))
         self.add_item(_WaitButton(control_row))
         confirm = self.system.button(self.system.confirm)
         if confirm is not None:
@@ -1124,8 +1157,8 @@ class RetroView(SessionMixin, discord.ui.View):
         a dict stays discord.py's business, and this only has to drop one
         entry by custom_id and then drop a row that has nothing left in it
         (Discord refuses an empty action row). Nothing this cog lays out can
-        empty a row -- the control cluster is three buttons and only the
-        middle one hides -- but a future layout that could must not produce a
+        empty a row -- the control cluster is four buttons and only x3
+        hides -- but a future layout that could must not produce a
         payload Discord will 400.
         """
         rows = super().to_components()
@@ -1358,7 +1391,9 @@ class RetroView(SessionMixin, discord.ui.View):
         already is.
         """
         if field is not None:
-            self.last_field = field
+            # A chord repeats as the button that completed it: x3 is one
+            # button, and that is the one somebody just reached for.
+            self.last_field = chord_fields(field)[-1]
 
     @property
     def repeat_taps(self) -> int:
@@ -1395,7 +1430,7 @@ class RetroView(SessionMixin, discord.ui.View):
         copies of these three lines are two chances for the same button to be
         named two ways in the same sentence.
         """
-        caption = self.system.caption_for(field)
+        caption = CHORD.join(self.system.caption_for(f) for f in chord_fields(field))
         taps = len(self.press_plan(repeat)) if repeat > 1 else 1
         return f"{caption} x{taps}" if taps > 1 else caption
 
@@ -1653,6 +1688,7 @@ class RetroView(SessionMixin, discord.ui.View):
         dropped = len(self.queue)
         self.queue.clear()
         self._queue_epoch += 1
+        self.hold = None
         if dropped:
             self.queue_dropped += dropped
 
@@ -1725,6 +1761,14 @@ class RetroView(SessionMixin, discord.ui.View):
                 else QUEUE_ENTRY_ANONYMOUS.format(buttons=drawn)
             )
         return QUEUE_NOTE.format(queued=", ".join(parts))
+
+    def hold_note(self) -> str:
+        """The suffix that says Hold is latched, or ``""`` when it is not."""
+        if self.hold is None:
+            return ""
+        if not self.hold:
+            return HOLD_ARMED_NOTE
+        return HOLD_NOTE.format(button=self.system.caption_for(self.hold))
 
     def dropped_note(self) -> str:
         """
@@ -1988,7 +2032,7 @@ class RetroView(SessionMixin, discord.ui.View):
         if text:
             parts.append(text)
         line = HEADER_SEPARATOR.join(parts)
-        for suffix in (self.dropped_note(), self.queue_note()):
+        for suffix in (self.dropped_note(), self.queue_note(), self.hold_note()):
             if suffix:
                 line = f"{line} {suffix}"
         return line
@@ -2160,6 +2204,13 @@ class RetroView(SessionMixin, discord.ui.View):
         # The row first, so `content()` below can report anything the redraw
         # discovered on this very edit.
         self._update_repeat_label()
+        for child in self.children:
+            if isinstance(child, _HoldButton):
+                child.style = (
+                    discord.ButtonStyle.success
+                    if self.hold is not None
+                    else discord.ButtonStyle.secondary
+                )
         notice, dropped = self.notice, self.queue_dropped
         kwargs: typing.Dict[str, typing.Any] = {
             "content": content(),
@@ -2464,6 +2515,45 @@ class RetroView(SessionMixin, discord.ui.View):
             return None
 
     # -- Interactions -------------------------------------------------------
+
+    async def _toggle_hold(self, interaction: discord.Interaction) -> None:
+        """Arm the Hold latch, or cancel it; see :class:`_HoldButton`."""
+        if self.closed:
+            await self._replaced_ack(interaction)
+            return
+        self.hold = "" if self.hold is None else None
+        await self._show_hold(interaction)
+
+    async def _game_press(self, interaction: discord.Interaction, field: str) -> None:
+        """
+        A console button, through the Hold latch.
+
+        With the latch armed the button is *latched* rather than pressed; with
+        a button latched this press becomes the chord of the two (one schedule,
+        both held on the same frames; see SessionMixin._schedule) and the latch
+        clears. The chord is cleared at the click rather than when it runs, so
+        a queued chord is one queue entry and the next click is a plain press.
+        """
+        if not self.closed and self.hold is not None:
+            if not self.hold:
+                self.hold = field
+                await self._show_hold(interaction)
+                return
+            if self.hold != field:
+                field = f"{self.hold}{CHORD}{field}"
+            self.hold = None
+        await self._press(interaction, field)
+
+    async def _show_hold(self, interaction: discord.Interaction) -> None:
+        """
+        Put the latch on the line: no emulation, the clip left as it is.
+
+        The one click that edits the message without a clip, so the clip on
+        it restarts (see :meth:`_ack_now`). A deliberate, rare click, and the
+        latch is something the whole channel has to be able to see.
+        """
+        await self._ack_now(interaction)
+        await self._edit(interaction, self._line, what="show the Hold latch")
 
     async def _press(
         self,
