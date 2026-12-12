@@ -91,6 +91,11 @@ Since systems are detected by file extension, **`.bin` is refused.** Rename a
 Genesis ROM to `.md`. CD images (`.cue`, `.iso`, `.chd`) and BIOS-dependent
 formats (`.fds`, `.bs`, `.st`) are not supported.
 
+The PC Engine pad defaults to six buttons, so III–VI work; set
+`pce_fast_default_joypad_type_p1` to `2 Buttons` with `[p]retroset
+coreoptions` for a game that misbehaves. Genesis X/Y/Z work in any game whose
+cartridge says it supports the six-button pad.
+
 ## Saving and sleeping
 
 Progress is written automatically — every few presses, on sleep, on unload —

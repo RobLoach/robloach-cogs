@@ -1910,6 +1910,77 @@ def test_a_live_fceumm_session_reports_the_options_the_probe_could_not(assets, e
     assert "fceumm_show_adv_sound_options" in live
 
 
+def _initialised_core(core_path, options=None):
+    """A core through retro_init with no game, and the drivers it talked to."""
+    from libretro import ArrayAudioDriver, Core, JoypadState
+    from libretro.drivers.environment.composite import CompositeEnvironmentDriver
+    from libretro.drivers.input.iterable import IterableInputDriver
+    from libretro.drivers.options.dict import DictOptionDriver
+
+    def idle():
+        while True:
+            yield JoypadState()
+
+    option_driver = DictOptionDriver(
+        version=2, categories_supported=True, variables=E._encode_options(options)
+    )
+    environment = CompositeEnvironmentDriver(
+        {
+            "audio": ArrayAudioDriver(),
+            "video": E.video_driver_or_error(),
+            "input": IterableInputDriver(idle),
+            "options": option_driver,
+        }
+    )
+    core = Core(core_path)
+    core.set_environment(environment.environment)
+    core.init()
+    return core, environment, option_driver
+
+
+def test_the_pc_engine_pad_is_six_button_so_iii_to_vi_reach_the_game(assets):
+    # Beetle PCE Fast defaults every pad to "2 Buttons", where the core never
+    # reports III-VI (the layout's y/x/l/r) to the game. The cog seeds
+    # "6 Buttons"; get_variable() answers the core's default for a value the
+    # core does not list, so this also proves the core accepts the spelling.
+    key = b"pce_fast_default_joypad_type_p1"
+    core, _, options = _initialised_core(assets.need_core("mednafen_pce_fast"))
+    try:
+        assert options.get_variable(key) == b"6 Buttons"
+    finally:
+        core.deinit()
+    definitions = E.probe_core_options(assets.need_core("mednafen_pce_fast"))
+    assert definitions[key.decode()]["default"] == "6 Buttons"
+
+    # An owner's own choice still wins.
+    core, _, options = _initialised_core(
+        assets.need_core("mednafen_pce_fast"), {key.decode(): "2 Buttons"}
+    )
+    try:
+        assert options.get_variable(key) == b"2 Buttons"
+    finally:
+        core.deinit()
+
+
+def test_genesis_plus_gx_needs_no_seeding_for_x_y_z(assets):
+    # No pad-type core option exists; the pad is the port device, and port 1
+    # starts on "Joypad Auto" (RETRO_DEVICE_JOYPAD), which upstream resolves
+    # to a 6-button pad whenever the ROM header lists one ('6'). So the cog
+    # calls no retro_set_controller_port_device and X/Y/Z still reach every
+    # game that reads them.
+    core, environment, options = _initialised_core(assets.need_core("genesis_plus_gx"))
+    try:
+        devices = {d.id: d.desc for d in environment.controller_info or ()}
+        assert devices.get(1) == b"Joypad Auto", devices
+        assert b"MD Joypad 6 Button" in devices.values(), devices
+        pad_options = [
+            key for key in options.definitions if b"pad" in key or b"button" in key
+        ]
+        assert not pad_options, pad_options
+    finally:
+        core.deinit()
+
+
 @pytest.mark.parametrize("core", sorted(S.CORES))
 def test_no_core_uses_the_reset_sentinel_as_a_real_value(assets, core):
     # `[p]retroset coreoptions <core> <key> reset` puts a core's default

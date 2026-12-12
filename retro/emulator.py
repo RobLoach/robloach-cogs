@@ -25,6 +25,7 @@ from clips.py, which is where it lives.
 import io
 import logging
 import re
+import types
 import typing
 from pathlib import Path
 
@@ -185,10 +186,20 @@ def _text(value) -> str:
     return str(value)
 
 
+#: Core options the cog defaults differently from the core; an owner's own
+#: setting still wins. Beetle PCE Fast starts its pads in "2 Buttons" mode,
+#: where III-VI on the PC Engine layout never reach the game. (Genesis Plus
+#: GX needs nothing: its "Joypad Auto" port device is 6-button whenever the
+#: ROM header lists one.) A key another core does not declare is ignored.
+DEFAULT_OPTIONS = types.MappingProxyType(
+    {"pce_fast_default_joypad_type_p1": "6 Buttons"}
+)
+
+
 def _encode_options(options) -> typing.Dict[bytes, bytes]:
     """``{"gambatte_gb_colorization": "GBC"}`` -> ``{b"...": b"..."}``."""
     encoded: typing.Dict[bytes, bytes] = {}
-    for key, value in dict(options or {}).items():
+    for key, value in {**DEFAULT_OPTIONS, **dict(options or {})}.items():
         key = key if isinstance(key, bytes) else str(key).encode("utf-8")
         value = value if isinstance(value, bytes) else str(value).encode("utf-8")
         if key and value:
@@ -233,7 +244,8 @@ def describe_definitions(definitions) -> typing.Dict[str, dict]:
         described[key] = {
             "desc": _text(getattr(definition, "desc", None)),
             "info": _text(getattr(definition, "info", None)),
-            "default": _text(getattr(definition, "default_value", None)),
+            "default": DEFAULT_OPTIONS.get(key)
+            or _text(getattr(definition, "default_value", None)),
             "values": values,
         }
     return described
