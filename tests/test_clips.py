@@ -26,6 +26,7 @@ asserting a real Game Boy screenshot is still exactly 320x288.
 """
 
 import io
+import math
 import sys
 
 import pytest
@@ -609,6 +610,25 @@ def test_a_core_reporting_no_aspect_ratio_falls_back_to_the_frame_s_own():
         assert C.clip_size(256, 224, aspect) == (512, 448)
         assert C.clip_size(320, 240, aspect) == (320, 240)
     assert C.clip_size(160, 144, 0.0) == (320, 288)
+
+
+@pytest.mark.parametrize(
+    "aspect", [math.inf, -math.inf, math.nan, 0.0, 1e9, 1e-9], ids=repr
+)
+def test_a_core_reporting_a_nonsense_aspect_ratio_gets_square_pixels(aspect):
+    # The core's av_info is passed through unclamped, so clip_size is the one
+    # place this is caught: infinity raised OverflowError out of round() and
+    # 1e9 asked Pillow for a picture ~1.4e11 pixels wide. Both now behave
+    # exactly like "no ratio at all", for clip_scale as much as clip_size.
+    assert C.clip_aspect(256, 224, aspect) == 256 / 224
+    assert C.clip_size(256, 224, aspect) == (512, 448)
+    assert C.clip_size(160, 144, aspect) == (320, 288)
+    assert C.clip_scale(256, 224, C.clip_aspect(256, 224, aspect)) == 2
+
+
+def test_a_real_aspect_ratio_is_left_alone():
+    for aspect in (0.75, 4 / 3, 1.306, 16 / 9, *C.ASPECT_RANGE):
+        assert C.clip_aspect(256, 224, aspect) == aspect
 
 
 # -- Encoding a captured clip ---------------------------------------------------

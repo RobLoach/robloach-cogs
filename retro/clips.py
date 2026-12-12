@@ -965,6 +965,13 @@ MIN_CLIP_WIDTH = 280
 #: otherwise have this multiplying until the width cleared MIN_CLIP_WIDTH.
 MAX_CLIP_SCALE = 2
 
+#: The widest and narrowest width:height ratio believed from a core. Real
+#: consoles sit between a rotated arcade monitor (3:4, 0.75) and the Virtual
+#: Boy (384x224, ~1.71); a quarter to eight leaves room for anything odder
+#: while still refusing the ratio that asks Pillow for a picture a hundred
+#: billion pixels wide. Outside it, or not finite, the frame's own shape wins.
+ASPECT_RANGE = (0.25, 8.0)
+
 
 def clip_scale(
     frame_width: int,
@@ -983,8 +990,8 @@ def clip_scale(
 
     The frame size and the aspect ratio are trusted as given: positive, and a
     ratio that means something. :func:`clip_size` is where a geometry read off
-    a core is made sane -- clamped to at least 1x1, and a ratio of zero or
-    less replaced by the frame's own shape -- and it is the only production
+    a core is made sane -- clamped to at least 1x1, and a ratio that is not
+    finite or not plausible replaced by the frame's own shape -- and it is the only production
     caller there is, so normalising a second time in here was three lines
     doing nothing twice. Worse, because clip_size passes the *already
     normalised* ratio down, this function's own zero-aspect fallback could not
@@ -1004,6 +1011,25 @@ def clip_scale(
     return scale
 
 
+def clip_aspect(frame_width: int, frame_height: int, aspect: float) -> float:
+    """
+    The aspect ratio to draw at: the core's, unless it is nonsense.
+
+    Zero, negative, NaN, infinity, or anything outside ASPECT_RANGE means
+    "assume square pixels", i.e. the frame's own shape. Infinity would
+    otherwise raise OverflowError out of round(), and 1e9 would ask Pillow
+    for a picture wider than any machine has memory for.
+    """
+    try:
+        ratio = float(aspect)
+    except (TypeError, ValueError):
+        ratio = 0.0
+    low, high = ASPECT_RANGE
+    if math.isfinite(ratio) and low <= ratio <= high:
+        return ratio
+    return frame_width / frame_height
+
+
 def clip_size(
     frame_width: int,
     frame_height: int,
@@ -1020,13 +1046,13 @@ def clip_size(
 
     This is where a frame size and an aspect ratio are made sane, once, for
     both halves of the answer: a core that has not finished initialising can
-    report a zero or nonsense geometry, and a ratio of zero or less means
-    "assume square pixels", i.e. the frame's own shape. :func:`clip_scale`
+    report a zero or nonsense geometry, and a ratio :func:`clip_aspect`
+    rejects means "assume square pixels", i.e. the frame's own shape. :func:`clip_scale`
     trusts what it is handed and is given the normalised values from here.
     """
     frame_width = max(1, int(frame_width))
     frame_height = max(1, int(frame_height))
-    ratio = float(aspect) if float(aspect) > 0.0 else frame_width / frame_height
+    ratio = clip_aspect(frame_width, frame_height, aspect)
     scale = clip_scale(frame_width, frame_height, ratio, max_scale)
     height = max(1, frame_height * scale)
     return max(1, round(height * ratio)), height
