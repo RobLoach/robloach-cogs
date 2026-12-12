@@ -791,6 +791,8 @@ def snapshot(viewmod, kwargs, view):
         "has_attachments": "attachments" in kwargs,
         "n_attachments": len(files),
         "filenames": [getattr(f, "filename", None) for f in files],
+        # The alt text each attachment carries; see RetroView._clip_description.
+        "descriptions": [getattr(f, "description", None) for f in files],
         # The clip itself, so a test can compare the picture the channel is
         # left looking at without the session having to keep a copy for it.
         "clip": clip_bytes(files),

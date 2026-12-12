@@ -100,6 +100,9 @@ The message carries the clip and one line:
 
 Names are plain text and can never notify anyone.
 
+The clip's alt text says the same in plain words, with the console:
+`µCity (Game Boy): Rob pressed A. Queued: ⬅️`.
+
 **Presses queue rather than drop**, five deep, first come first served — one
 person may hold every slot. Every waiting press is shown. The queue is thrown
 away by anything that moves the game elsewhere (sleep, reboot, undo, an idle

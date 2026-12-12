@@ -113,12 +113,14 @@ from .systems import (
 )
 from .text import (  # noqa: F401  (re-exported)
     ACTION_NOTES,
+    CLIP_MARKUP,
     DROPPED_NOTE,
     HEADER,
     HEADER_SEPARATOR,
     INVISIBLE_CATEGORIES,
     LEADING_ORDINAL,
     MARKDOWN_ESCAPES,
+    MAX_CLIP_DESCRIPTION,
     MAX_GAME_NAME,
     MAX_PRESSER_NAME,
     NO_PINGS,
@@ -2039,7 +2041,7 @@ class RetroView(SessionMixin, discord.ui.View):
         notice, self.notice = self.notice, None
         return self._line(notice or note)
 
-    def _clip_file(self, data: bytes) -> discord.File:
+    def _clip_file(self, data: bytes, line: str = "") -> discord.File:
         """
         The clip, as a plain attachment.
 
@@ -2047,8 +2049,39 @@ class RetroView(SessionMixin, discord.ui.View):
         attached directly. Put the same bytes in an embed's image and it is
         shown as a single still frame, which is why the message has never
         carried the clip inside an embed (and now carries no embed at all).
+
+        ``line`` is the content going out on the same edit; see
+        :meth:`_clip_description` for what is made of it.
         """
-        return discord.File(io.BytesIO(data), filename=self.screen_filename)
+        return discord.File(
+            io.BytesIO(data),
+            filename=self.screen_filename,
+            description=self._clip_description(line),
+        )
+
+    def _clip_description(self, line: str = "") -> str:
+        """
+        The clip's alt text: ``µCity (Game Boy): Rob pressed A.``
+
+        What a screen reader says for the clip instead of ``ucity.webp``. The
+        game and the console are the view's own, and raw: alt text is not
+        markdown, so an escaped ``\\_`` would be read out as a backslash.
+        The rest is the message's own line with the :attr:`header` taken off
+        and its markup undone, rather than a second record of what was last
+        done -- the line already is that record, and they cannot disagree.
+
+        Capped at MAX_CLIP_DESCRIPTION, Discord's own limit, so a long notice
+        can never cost the edit that carries the clip.
+        """
+        name = str(self.game_name or "Game")[:MAX_GAME_NAME]
+        text = f"{name} ({self.system.name})"
+        prefix = self.header + HEADER_SEPARATOR
+        if line.startswith(prefix):
+            note = CLIP_MARKUP.sub(lambda m: m.group(1) or "", line[len(prefix) :])
+            text = f"{text}: {note}"
+        if len(text) > MAX_CLIP_DESCRIPTION:
+            text = text[: MAX_CLIP_DESCRIPTION - 1].rstrip() + "\N{HORIZONTAL ELLIPSIS}"
+        return text
 
     async def resolve_message(self) -> typing.Optional[discord.Message]:
         """The session's message, fetched from Discord if it isn't cached."""
@@ -2137,7 +2170,7 @@ class RetroView(SessionMixin, discord.ui.View):
             "allowed_mentions": NO_PINGS,
         }
         if clip is not None:
-            kwargs["attachments"] = [self._clip_file(clip)]
+            kwargs["attachments"] = [self._clip_file(clip, kwargs["content"])]
         edit = getattr(target, "edit_original_response", None) or target.edit
         try:
             self.message = await edit(**kwargs)
@@ -2229,7 +2262,7 @@ class RetroView(SessionMixin, discord.ui.View):
             return False
         retry = dict(kwargs)
         if clip is not None:
-            retry["attachments"] = [self._clip_file(clip)]
+            retry["attachments"] = [self._clip_file(clip, retry["content"])]
         try:
             self.message = await message.edit(**retry)
         except discord.HTTPException:
@@ -2379,9 +2412,10 @@ class RetroView(SessionMixin, discord.ui.View):
         than one that is half-built -- which is what the cog's
         ``_abandon_session`` is for.
         """
+        content = self._content()
         self.message = await ctx.send(
-            self._content(),
-            file=self._clip_file(clip),
+            content,
+            file=self._clip_file(clip, content),
             view=self,
             reference=ctx.message.to_reference(fail_if_not_exists=False),
         )

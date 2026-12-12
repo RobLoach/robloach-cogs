@@ -117,6 +117,16 @@ HEADER_SEPARATOR = " \N{MIDDLE DOT} "
 # arrives from a stored session record written by an older version.
 MAX_GAME_NAME = 48
 
+#: Discord's own ceiling on an attachment's description, which is what a
+#: screen reader reads out for the clip in place of its filename.
+MAX_CLIP_DESCRIPTION = 1024
+
+#: What turns the message's line back into plain words for that description:
+#: an escaped character becomes itself, and the emphasis, code marks and the
+#: zero-width spaces escape_mentions wedges in are dropped. See
+#: RetroView._clip_description.
+CLIP_MARKUP = re.compile(r"\\(.)|[*`\u200b]")
+
 # -- The queue's own words ----------------------------------------------------
 #
 # What is waiting, and what a discard threw away. The queue itself -- how deep

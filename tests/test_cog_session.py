@@ -589,6 +589,9 @@ async def test_the_line_names_the_game_before_anything_else(retro):
         interaction.log[-1][1]["content"]
         == "**ucity** \N{MIDDLE DOT} Tester pressed A."
     )
+    # The clip says the same, as alt text: raw, and naming the console too.
+    assert interaction.log[-1][1]["descriptions"] == ["ucity (Game Boy): Tester pressed A."]
+    assert view.message.kwargs["file"].description == "ucity (Game Boy)"
 
 
 async def test_the_header_never_says_the_session_is_asleep(retro):

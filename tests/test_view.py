@@ -1205,6 +1205,37 @@ def test_the_clip_is_a_webp_attachment(retro):
     assert view.screen_filename == "My-Game.webp"
 
 
+def test_the_clip_carries_alt_text(retro):
+    """A screen reader gets the game, the console and what just happened.
+
+    Raw rather than escaped: alt text is not markdown, so the ``\\_`` the
+    line needs would be read out as a backslash. The queue rides along, as it
+    does on the line.
+    """
+    view = viewmod.RetroView(
+        retro.cog, game_name="Super_Game", slug="s", rom_filename="x.gb", channel_id=1
+    )
+    note = view.press_note("a", 1, types.SimpleNamespace(display_name="Rob_*"))
+    upload = view._clip_file(b"clip", view._line(note))
+    assert upload.filename == "Super_Game.webp"
+    assert upload.description == "Super_Game (Game Boy): Rob_* pressed A."
+    assert view._clip_description(view._line()) == "Super_Game (Game Boy)"
+    assert view._clip_description() == "Super_Game (Game Boy)"
+    assert view._clip_description(view._line("Ada @everyone *Queued: B*")) == (
+        "Super_Game (Game Boy): Ada @everyone Queued: B"
+    )
+
+
+def test_the_alt_text_fits_discords_cap(retro):
+    view = viewmod.RetroView(
+        retro.cog, game_name="Game", slug="g", rom_filename="x.gb", channel_id=1
+    )
+    text = view._clip_description(view._line("A" * 5000))
+    assert len(text) == textmod.MAX_CLIP_DESCRIPTION == 1024
+    assert text.startswith("Game (Game Boy): AAA")
+    assert text.endswith("\N{HORIZONTAL ELLIPSIS}")
+
+
 @pytest.mark.parametrize(
     "name, expected",
     [("ucity", "ucity.webp"), ("", "screen.webp"), ("!!!", "screen.webp"), ("a" * 80, "a" * 48 + ".webp")],
