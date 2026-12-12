@@ -14,6 +14,11 @@ plain `pytest` is the fast suite. A `-m` on the command line replaces it.
 **`pytest` works on a bare checkout.** Anything it cannot run — a missing core,
 no `libretro.py`, no `discord.py`, no Red — **skips** with a reason.
 
+**`RETRO_TEST_REQUIRE_ASSETS=1` makes the emulator half fail instead.** A
+missing `libretro.py`, Pillow, or anything `fetch_assets.py` promises is then an
+error; its optional and by-hand ROMs (nestest, `snes_rotzoom.sfc`, `gb-rpg.gb`)
+and cores `systems.py` does not recommend still skip. CI's emulator job sets it.
+
 ## The three halves
 
 | | covers | needs |

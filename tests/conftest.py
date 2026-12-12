@@ -9,7 +9,9 @@ Three things have to be arranged before any test in here can import the cog:
   it is installed and ``tests/stubs`` is used when it is not;
 * the emulator tests need real libretro cores and real ROMs, which are far
   too large (and, for the cores, far too platform-specific) to commit. They
-  are found through ``RETRO_TEST_ASSETS`` and the tests skip without them.
+  are found through ``RETRO_TEST_ASSETS`` and the tests skip without them
+  -- or fail, under ``RETRO_TEST_REQUIRE_ASSETS=1``, which is how CI makes
+  sure the emulator job is not passing by skipping.
 
 See tests/README.md.
 """
@@ -36,6 +38,36 @@ if not HAS_REAL_RED:
 HAS_DISCORD = importlib.util.find_spec("discord") is not None
 HAS_LIBRETRO = importlib.util.find_spec("libretro") is not None
 HAS_PILLOW = importlib.util.find_spec("PIL") is not None
+
+#: Fail, rather than skip, when the emulator half cannot run. CI sets it, so
+#: a libretro.py release that will not import -- it is unpinned -- or a core
+#: the buildbot stopped publishing turns the job red instead of green-and-empty.
+REQUIRE_ASSETS = bool(os.environ.get("RETRO_TEST_REQUIRE_ASSETS"))
+
+
+def _required_assets():
+    """What tests/fetch_assets.py promises to fetch, so what strict mode demands.
+
+    Anything else -- nestest, the by-hand ROMs, a core systems.py does not
+    recommend -- skips either way.
+    """
+    from .fetch_assets import ROMS, core_names
+
+    return set(core_names()) | {name for name, (_, _, required) in ROMS.items() if required}
+
+
+REQUIRED_ASSETS = _required_assets()
+
+
+def missing(reason, asset=None):
+    """Skip for a missing prerequisite, or fail under RETRO_TEST_REQUIRE_ASSETS.
+
+    ``asset`` is the core or ROM it is about, if any; one that
+    tests/fetch_assets.py does not promise still skips either way.
+    """
+    if REQUIRE_ASSETS and (asset is None or asset in REQUIRED_ASSETS):
+        pytest.fail(f"{reason} (and RETRO_TEST_REQUIRE_ASSETS is set)", pytrace=False)
+    pytest.skip(reason)
 
 
 # -- Assets -------------------------------------------------------------------
@@ -85,17 +117,17 @@ class Assets:
                     return candidate
         return None
 
-    # -- lookup, or skip
+    # -- lookup, or skip (see missing())
     def need_core(self, name):
         path = self.core(name)
         if path is None:
-            pytest.skip(f"the {name} core is not in RETRO_TEST_ASSETS")
+            missing(f"the {name} core is not in RETRO_TEST_ASSETS", name)
         return str(path)
 
     def need_rom(self, name):
         path = self.rom(name)
         if path is None:
-            pytest.skip(f"{name} is not in RETRO_TEST_ASSETS")
+            missing(f"{name} is not in RETRO_TEST_ASSETS", name)
         return str(path)
 
 
@@ -172,9 +204,9 @@ def pytest_runtest_setup(item):
     for marker in item.iter_markers():
         if marker.name == "emulator":
             if not HAS_LIBRETRO:
-                pytest.skip("libretro.py is not installed")
+                missing("libretro.py is not installed")
             if not HAS_PILLOW:
-                pytest.skip("Pillow is not installed")
+                missing("Pillow is not installed")
         elif marker.name == "network":
             if not os.environ.get("RETRO_TEST_NETWORK"):
                 pytest.skip("set RETRO_TEST_NETWORK=1 to check the buildbot")

@@ -2,8 +2,8 @@
 
 Everything here is marked ``emulator`` and skips cleanly when libretro.py,
 Pillow, a core or a ROM is missing -- ``pytest`` on a bare checkout runs the
-rest of the suite and says so. See tests/README.md for how to fetch the
-assets.
+rest of the suite and says so (or fails, under RETRO_TEST_REQUIRE_ASSETS=1).
+See tests/README.md for how to fetch the assets.
 
 A libretro core is a shared object with process-global state: two live
 sessions segfault the interpreter, which is why the cog's MAX_LIVE_EMULATORS
@@ -20,7 +20,7 @@ import sys
 
 import pytest
 
-from .conftest import LIBBET_BOOT_SECONDS
+from .conftest import LIBBET_BOOT_SECONDS, missing
 from .loader import load_standalone
 
 pytestmark = [pytest.mark.emulator, pytest.mark.slow]
@@ -278,7 +278,7 @@ def test_the_rotation_check_actually_ran_on_something(assets):
     """
     present = [core for core in S.CORES if assets.core(core)]
     if len(present) < 2:
-        pytest.skip(f"only {len(present)} of {len(S.CORES)} cores are in RETRO_TEST_ASSETS")
+        missing(f"only {len(present)} of {len(S.CORES)} cores are in RETRO_TEST_ASSETS")
     bootable = [
         core
         for core in present
@@ -1870,12 +1870,10 @@ PROBE_EXPECT = {"gambatte": 32, "snes9x": 43, "genesis_plus_gx": 62, "fceumm": 0
 def test_a_core_s_options_can_be_read_with_no_rom_at_all(assets, core, observed):
     # Most cores declare their options from retro_set_environment, before any
     # content exists, so `[p]retroset coreoptions` can read them by loading
-    # the core on its own. FCEUmm declares nothing until a ROM is in, which
-    # is exactly why the cog caches what it learns from a running game.
+    # the core on its own. FCEUmm declared nothing until a ROM was in, which
+    # is exactly why the cog caches what it learns from a running game;
+    # newer builds declare them up front, so its 0 is only a floor too.
     definitions = E.probe_core_options(assets.need_core(core))
-    if observed == 0:
-        assert definitions == {}
-        return
     assert len(definitions) >= observed - 2, (core, len(definitions), observed)
     assert all(isinstance(key, str) for key in definitions), "keys must be text, not bytes"
     assert all(
@@ -1937,8 +1935,8 @@ def test_the_cores_between_them_declare_a_useful_number_of_options(assets):
         read += 1
         total += len(E.probe_core_options(str(path)))
     if read < len(S.CORES):
-        pytest.skip(f"only {read} of {len(S.CORES)} cores are available")
-    # FCEUmm declares nothing until a ROM is loaded, so its zero is expected.
+        missing(f"only {read} of {len(S.CORES)} cores are available")
+    # Older FCEUmm builds declare nothing until a ROM is loaded.
     assert total > 150, f"only {total} options across {len(S.CORES)} cores"
 
 
