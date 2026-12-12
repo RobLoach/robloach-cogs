@@ -1735,6 +1735,106 @@ async def test_the_depth_falls_as_the_clip_length_rises(retro):
     assert depths == sorted(depths, reverse=True), depths
 
 
+# -- Owner settings: timeout, disk budget, private URLs ------------------------
+
+
+async def test_the_sleep_timeout_is_clamped_and_stored(retro):
+    """1 to 120 minutes, whatever the owner types; there is no "show" form."""
+    timeout = retro.cogmod.Retro.retroset_timeout.callback
+    ctx = retro.context(retro.channel(9420))
+
+    for typed, stored in ((30, 30), (0, 1), (-5, 1), (1, 1), (120, 120), (500, 120)):
+        await timeout(retro.cog, ctx, typed)
+        assert await retro.cog.config.session_timeout_minutes() == stored, typed
+        assert f"after {stored} minutes" in ctx.sent[-1], ctx.sent[-1]
+
+
+async def test_the_disk_budget_is_clamped_and_stored(retro):
+    diskbudget = retro.cogmod.Retro.retroset_diskbudget.callback
+    ceiling = retro.storagemod.MAX_DISK_BUDGET_MB
+    ctx = retro.context(retro.channel(9421))
+
+    await diskbudget(retro.cog, ctx, 4096)
+    assert await retro.cog.config.disk_budget_mb() == 4096
+    assert "4,096 MiB" in ctx.said()
+
+    # Negative is not "no limit by accident": it lands on 0, which is the
+    # documented way to ask for no limit, and says so.
+    await diskbudget(retro.cog, ctx, -1)
+    assert await retro.cog.config.disk_budget_mb() == 0
+    assert "disk budget is off" in ctx.sent[-1]
+
+    await diskbudget(retro.cog, ctx, ceiling * 10)
+    assert await retro.cog.config.disk_budget_mb() == ceiling
+
+
+async def test_the_disk_budget_with_no_argument_only_reports(retro):
+    diskbudget = retro.cogmod.Retro.retroset_diskbudget.callback
+    await retro.cog.config.disk_budget_mb.set(2048)
+    ctx = retro.context(retro.channel(9422))
+
+    await diskbudget(retro.cog, ctx, None)
+
+    assert await retro.cog.config.disk_budget_mb() == 2048, "showing it must not change it"
+    said = ctx.said()
+    assert "Game storage is using" in said, said
+    assert "allowed" in said, "it should report against the budget"
+
+
+async def test_the_private_url_setting_with_no_argument_shows_it(retro):
+    allow = retro.cogmod.Retro.retroset_allowprivateurls.callback
+    ctx = retro.context(retro.channel(9423))
+
+    await allow(retro.cog, ctx, None)
+    assert "**refused**" in ctx.sent[-1], "off is the default"
+
+    await retro.cog.config.allow_private_urls.set(True)
+    await allow(retro.cog, ctx, None)
+    assert "**allowed**" in ctx.sent[-1]
+    assert "allowprivateurls false" in ctx.sent[-1], "it should say how to undo it"
+
+
+async def test_toggling_private_urls_changes_what_the_guard_lets_through(retro, monkeypatch):
+    """
+    The setting is only worth anything if the guard reads it.
+
+    A *hostname* that resolves into the LAN, through `[p]retroset game add`'s
+    up-front check, so it exercises the resolver path the setting governs.
+    DNS is faked so nothing leaves the machine.
+    """
+
+    class LanResolver:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def resolve(self, host, port=0, family=0):
+            return [{"hostname": host, "host": "192.168.1.10", "port": port,
+                     "family": family, "proto": 0, "flags": 0}]
+
+        async def close(self):
+            pass
+
+    monkeypatch.setattr(retro.netmod.aiohttp, "DefaultResolver", LanResolver)
+    allow = retro.cogmod.Retro.retroset_allowprivateurls.callback
+    add = retro.cogmod.Retro.retroset_game_add.callback
+    url = "http://nas.local/roms/tobu.gb"
+    ctx = retro.context(retro.channel(9424))
+
+    await add(retro.cog, ctx, "tobu", url)
+    assert "will not be fetched" in ctx.sent[-1], ctx.sent[-1]
+    assert "tobu" not in await retro.cog.config.games()
+
+    await allow(retro.cog, ctx, True)
+    assert await retro.cog.config.allow_private_urls() is True
+    await add(retro.cog, ctx, "tobu", url)
+    assert (await retro.cog.config.games())["tobu"] == url, ctx.sent[-1]
+
+    await allow(retro.cog, ctx, False)
+    assert await retro.cog.config.allow_private_urls() is False
+    await add(retro.cog, ctx, "tobu2", url)
+    assert "will not be fetched" in ctx.sent[-1], "turning it off must re-arm the guard"
+
+
 # -- Extensions that are refused on purpose ------------------------------------
 
 
