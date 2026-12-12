@@ -293,6 +293,25 @@ def test_every_extension_is_claimed_by_exactly_one_console():
     assert len(seen) >= 13, seen
 
 
+def _claiming(key, *extensions):
+    return S.System(
+        key=key, name=key, core="gambatte", extensions=extensions,
+        rows=((S.SPACER, S.UP), (S.LEFT, S.DOWN, S.RIGHT)), confirm="up",
+    )
+
+
+def test_an_extension_two_consoles_claim_does_not_get_past_import():
+    """A raise rather than an assert, so ``python -O`` cannot skip it."""
+    systems = (_claiming("one", "zz"), _claiming("two", "yy", "zz"))
+    with pytest.raises(ValueError, match=r"\.zz is claimed by both one and two"):
+        S._index_extensions(systems)
+
+
+def test_an_ambiguous_extension_does_not_get_past_import():
+    with pytest.raises(ValueError, match=r"\.bin is claimed by one"):
+        S._index_extensions((_claiming("one", "bin"),))
+
+
 @pytest.mark.parametrize(
     "extension, key",
     [

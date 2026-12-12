@@ -701,13 +701,33 @@ CORES = {_core: " / ".join(_names) for _core, _names in CORES.items()}
 del _system, _names
 
 
-_BY_EXTENSION: typing.Dict[str, System] = {}
-for _system in SYSTEMS:
-    for _extension in _system.extensions:
-        assert _extension not in AMBIGUOUS_EXTENSIONS, _extension
-        assert _extension not in _BY_EXTENSION, _extension
-        _BY_EXTENSION[_extension] = _system
-del _system, _extension
+def _index_extensions(
+    systems: typing.Iterable[System],
+) -> typing.Dict[str, System]:
+    """
+    Map each extension to the one console that claims it.
+
+    Raises ValueError on an ambiguous extension or one two consoles claim.
+    Called at import time; a raise rather than an assert so it survives -O.
+    """
+    index: typing.Dict[str, System] = {}
+    for system in systems:
+        for extension in system.extensions:
+            if extension in AMBIGUOUS_EXTENSIONS:
+                raise ValueError(
+                    f".{extension} is claimed by {system.key} but is listed "
+                    "in AMBIGUOUS_EXTENSIONS"
+                )
+            if extension in index:
+                raise ValueError(
+                    f".{extension} is claimed by both {index[extension].key} "
+                    f"and {system.key}"
+                )
+            index[extension] = system
+    return index
+
+
+_BY_EXTENSION = _index_extensions(SYSTEMS)
 
 
 def system_for_extension(extension: str) -> typing.Optional[System]:
